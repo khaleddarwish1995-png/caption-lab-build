@@ -1,0 +1,23 @@
+name: Caption Lab - unsigned compile
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify iOS 27 SDK and compile without signing
+        run: |
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          [[ "${sdk%%.*}" -ge 27 ]]
+          unzip -q CaptionLab-source.zip
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
+          xcodebuild -project LiveArabicCapture.xcodeproj -scheme LiveArabicCapture -destination 'generic/platform=iOS' -configuration Release -derivedDataPath .build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          test -s .build/Build/Products/Release-iphoneos/LiveArabicCapture.app/Assets.car
