@@ -1,0 +1,37 @@
+workflows:
+  caption-lab-internal:
+    name: Caption Lab - private archive
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      xcode: '27.2'
+    scripts:
+      - name: Configure and verify the private signing target
+        script: |
+          set -euo pipefail
+          unzip -q CaptionLab-source.zip
+          : "${CAPTION_BUNDLE_ID:?Configure CAPTION_BUNDLE_ID in the private CI environment}"
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          python3 -c 'import os,pathlib; p=pathlib.Path("project.yml"); s=p.read_text(); assert s.count("com.example.captionlab")==1; p.write_text(s.replace("com.example.captionlab", os.environ["CAPTION_BUNDLE_ID"]))'
+          xcodegen generate
+          xcode-project use-profiles --custom-export-options='{"testFlightInternalTestingOnly":true}'
+      - name: Archive and validate signed IPA
+        script: |
+          set -euo pipefail
+          xcode-project build-ipa --project LiveArabicCapture.xcodeproj --scheme LiveArabicCapture
+          export CAPTION_IPA="$(find build -type f -name '*.ipa' -print -quit)"
+          test -n "$CAPTION_IPA"
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          with zipfile.ZipFile(os.environ["CAPTION_IPA"]) as z:
+              members = z.namelist()
+              info = next(x for x in members if x.startswith("Payload/") and x.endswith(".app/Info.plist") and x.count("/") == 2)
+              data = plistlib.loads(z.read(info))
+              assert data["CFBundleIdentifier"] == os.environ["CAPTION_BUNDLE_ID"]
+              assert data.get("CFBundleIcons")
+              root = info.removesuffix("Info.plist")
+              assert root + "Assets.car" in members
+              assert root + "embedded.mobileprovision" in members
+          PY
+    artifacts:
+      - build/**/*.ipa
